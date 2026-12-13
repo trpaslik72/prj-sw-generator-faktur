@@ -82,7 +82,7 @@ class ConfigManager:
             paths.append(path)
 
         directories = config["directories"]
-        directories.setdefault("registry", str(Path(directories["issued"]) / "registry.json"))
+        directories.pop("registry", None)
         directories["drafts"] = str(paths[0])
         directories["issued"] = str(paths[1])
         directories["pdf"] = str(paths[1])

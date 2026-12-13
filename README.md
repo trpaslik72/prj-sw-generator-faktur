@@ -7,7 +7,7 @@ Offline desktopová aplikace v Pythonu pro vystavování faktur v cykloservisu.
 - Nastavení dodavatele a firemního loga
 - Rozpracované a vystavené faktury uložené jako čitelný JSON
 - Položky, DPH, české formátování a automatické součty
-- Číslování `YYYY-NNNN`, historie vystavených faktur
+- Číslování `YYYY-NNNN` a samostatná historie pro každou složku vystavených faktur
 - PDF A4 s českou diakritikou a QR platbou SPD
 - Prohlížení vystavených faktur bez možnosti nechtěné úpravy
 - Tmavý vzhled aplikace inspirovaný VS Code (PDF zůstává světlé)
@@ -47,11 +47,11 @@ python main.py
 - Logo firmy: kopie v `%APPDATA%\CykloFaktury\logos`
 - Rozpracované faktury: `Dokumenty\CykloFaktury\Rozpracovane`
 - Vystavené faktury a PDF: `Dokumenty\CykloFaktury\Vystavene`
-- Registr vystavených faktur: `Vystavene\registry.json`
+- Registr vystavených faktur: `registry.json` ve vybrané složce vystavených faktur
 
 Poškozená konfigurace se nepřepisuje a poškozená kopie má příponu `.corrupt`.
 Při uložení nastavení se vybrané logo zkopíruje do složky aplikace, takže zůstane dostupné i po přesunutí původního obrázku.
-Složky faktur lze změnit v Nastavení. Změna se týká nových souborů; stávající faktury i registr historie zůstávají na původním místě, které je proto nutné zachovat a zálohovat.
+Složky faktur lze změnit v Nastavení. Každá složka vystavených faktur má vlastní registr, historii a číselnou řadu. Při výběru složky se načte její registr, případně se vytvoří nový ze stávajících JSON faktur v této složce. Soubory se mezi složkami automaticky nepřesouvají. Pokud registr není dostupný, musí JSON a PDF každé faktury zůstat vedle sebe se stejným názvem, aby bylo možné obnovit historii. Původní složky je proto nutné zachovat a zálohovat.
 
 ## Záloha
 

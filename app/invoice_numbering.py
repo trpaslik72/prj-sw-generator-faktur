@@ -3,8 +3,11 @@ from __future__ import annotations
 import json
 import os
 from datetime import date
+from decimal import InvalidOperation
 from pathlib import Path
 from typing import Any
+
+from app.invoice_storage import load_invoice
 
 
 class IssuedInvoiceRegistry:
@@ -16,7 +19,38 @@ class IssuedInvoiceRegistry:
             return []
         with self.path.open("r", encoding="utf-8") as file:
             data = json.load(file)
-        return data if isinstance(data, list) else []
+        if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
+            raise ValueError(f"Registr faktur nemá platný formát: {self.path}")
+        return data
+
+    def initialize(self) -> None:
+        if self.path.exists():
+            self.load()
+            return
+        rows: list[dict[str, Any]] = []
+        numbers: set[str] = set()
+        uuids: set[str] = set()
+        for path in sorted(self.path.parent.glob("*.json")):
+            if path == self.path:
+                continue
+            try:
+                invoice = load_invoice(path)
+            except (OSError, ValueError, TypeError, KeyError, InvalidOperation) as exc:
+                raise ValueError(f"Nelze obnovit registr ze souboru {path}: {exc}") from exc
+            if invoice.status != "Vystavená" or not invoice.number or not invoice.uuid:
+                raise ValueError(f"Soubor {path} není platná vystavená faktura.")
+            if invoice.number in numbers or invoice.uuid in uuids:
+                raise ValueError(f"Duplicitní číslo nebo UUID ve faktuře {path}.")
+            numbers.add(invoice.number)
+            uuids.add(invoice.uuid)
+            rows.append({
+                "uuid": invoice.uuid,
+                "number": invoice.number,
+                "issue_date": invoice.issue_date.isoformat(),
+                "json_path": str(path.resolve()),
+                "pdf_path": str(path.with_suffix(".pdf").resolve()),
+            })
+        self.save(rows)
 
     def save(self, rows: list[dict[str, Any]]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

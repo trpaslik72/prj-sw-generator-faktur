@@ -98,7 +98,7 @@ class SettingsWindow(ctk.CTkToplevel):
             ).pack(side="left")
         ctk.CTkLabel(
             frame,
-            text="Dříve uložené faktury a registr zůstávají na původním místě.",
+            text="Každá složka vystavených faktur má vlastní registr a historii.",
             anchor="w",
             wraplength=650,
         ).pack(fill="x", pady=(6, 0))
@@ -167,11 +167,16 @@ class SettingsWindow(ctk.CTkToplevel):
         self.config["supplier"] = supplier
         self.config["default_due_days"] = due
         try:
+            requested_issued = Path(self.directory_entries["issued"].get().strip()).expanduser()
+            if (self.master.editing_issued_entry is not None
+                    and requested_issued.resolve() != self.master.issued_dir.resolve()):
+                raise ValueError("Před změnou složky dokončete úpravu vystavené faktury.")
             self.config_manager.set_invoice_directories(
                 self.config,
                 self.directory_entries["drafts"].get(),
                 self.directory_entries["issued"].get(),
             )
+            IssuedInvoiceRegistry(Path(self.config["directories"]["issued"]) / "registry.json").initialize()
             self.config_manager.save(self.config)
         except (OSError, ValueError) as exc:
             messagebox.showerror("Nastavení nelze uložit", str(exc), parent=self)
@@ -453,8 +458,13 @@ class CykloFakturyApp(ctk.CTk):
                 raise
         self.drafts_dir = Path(self.config["directories"]["drafts"])
         self.issued_dir = Path(self.config["directories"]["issued"])
-        registry_path = self.config["directories"].get("registry", str(self.issued_dir / "registry.json"))
-        self.registry = IssuedInvoiceRegistry(Path(registry_path))
+        self.registry = IssuedInvoiceRegistry(self.issued_dir / "registry.json")
+        try:
+            self.registry.initialize()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Registr faktur nelze načíst", str(exc), parent=self)
+            self.destroy()
+            raise
         self.asset_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
         self.invoice = Invoice.new_draft(self.config_manager.supplier(),
                                          int(self.config.get("default_due_days", 14)))
@@ -871,11 +881,21 @@ class CykloFakturyApp(ctk.CTk):
         SettingsWindow(self, self.config_manager, self.refresh_settings)
 
     def refresh_settings(self):
-        self.config = self.config_manager.load()
-        self.drafts_dir = Path(self.config["directories"]["drafts"])
-        self.issued_dir = Path(self.config["directories"]["issued"])
-        registry_path = self.config["directories"].get("registry", str(self.issued_dir / "registry.json"))
-        self.registry = IssuedInvoiceRegistry(Path(registry_path))
+        config = self.config_manager.load()
+        issued_dir = Path(config["directories"]["issued"])
+        if issued_dir.resolve() != self.issued_dir.resolve() and self.invoice.status == "Rozpracovaná":
+            number = self.number_entry.get().strip()
+            if number == next_invoice_number(date.today().year, self.registry):
+                new_number = next_invoice_number(date.today().year, IssuedInvoiceRegistry(issued_dir / "registry.json"))
+                self.number_entry.delete(0, "end")
+                self.number_entry.insert(0, new_number)
+                if self.vs_entry.get().strip() == "".join(ch for ch in number if ch.isdigit()):
+                    self.vs_entry.delete(0, "end")
+                    self.vs_entry.insert(0, "".join(ch for ch in new_number if ch.isdigit()))
+        self.config = config
+        self.drafts_dir = Path(config["directories"]["drafts"])
+        self.issued_dir = issued_dir
+        self.registry = IssuedInvoiceRegistry(issued_dir / "registry.json")
         self.refresh_supplier_settings()
 
     def refresh_supplier_settings(self):
