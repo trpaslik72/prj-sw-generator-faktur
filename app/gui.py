@@ -21,6 +21,7 @@ from app.invoice_storage import load_invoice, save_invoice
 from app.models import Customer, Invoice, InvoiceItem, Supplier
 from app.pdf_generator import generate_pdf
 from app.validation import validate_invoice
+from app.version import APP_DESCRIPTION, APP_NAME, APP_PUBLISHER, APP_VERSION
 
 
 class SettingsWindow(ctk.CTkToplevel):
@@ -317,6 +318,36 @@ class HistoryWindow(ctk.CTkToplevel):
         self.on_copy(invoice)
 
 
+class AboutWindow(ctk.CTkToplevel):
+    def __init__(self, master):
+        super().__init__(master)
+        self.title("O aplikaci")
+        self.geometry("420x260")
+        self.resizable(False, False)
+        self.transient(master)
+        self.lift()
+        self.focus_force()
+        self.attributes("-topmost", True)
+        self.after(100, lambda: self.attributes("-topmost", False))
+        self.bind("<Escape>", lambda _event: self.destroy())
+
+        frame = ctk.CTkFrame(self)
+        frame.pack(fill="both", expand=True, padx=16, pady=16)
+        ctk.CTkLabel(
+            frame,
+            text=APP_NAME,
+            font=ctk.CTkFont(size=22, weight="bold"),
+        ).pack(pady=(18, 8))
+        ctk.CTkLabel(frame, text=f"Verze {APP_VERSION}").pack(pady=4)
+        ctk.CTkLabel(frame, text=f"Vydavatel: {APP_PUBLISHER}").pack(pady=4)
+        ctk.CTkLabel(
+            frame,
+            text=APP_DESCRIPTION,
+            wraplength=360,
+        ).pack(pady=8)
+        ctk.CTkButton(frame, text="Zavřít", command=self.destroy).pack(pady=(8, 12))
+
+
 class CykloFakturyApp(ctk.CTk):
     def __init__(self):
         ctk.set_appearance_mode("dark")
@@ -363,14 +394,16 @@ class CykloFakturyApp(ctk.CTk):
             ("Nová faktura", self.new_invoice), ("Otevřít fakturu", self.open_invoice),
             ("Uložit fakturu", self.save_draft), ("Uložit jako", self.save_draft_as),
             ("Vystavit fakturu", self.issue_invoice), ("Nastavení", self.open_settings),
-            ("Vystavené faktury", self.open_history),
+            ("Vystavené faktury", self.open_history), ("O aplikaci", self.open_about),
         ]:
             colors = (
                 {"fg_color": "#007acc", "hover_color": "#0062a3"}
                 if text == "Vystavit fakturu"
                 else {"fg_color": "#3c3c3c", "hover_color": "#505050"}
             )
-            ctk.CTkButton(top, text=text, command=command, **colors).pack(side="left", padx=3)
+            width = 110 if text == "O aplikaci" else 140
+            button = ctk.CTkButton(top, text=text, command=command, width=width, **colors)
+            button.pack(side="left", padx=3)
 
         body = ctk.CTkScrollableFrame(self)
         body.pack(fill="both", expand=True, padx=10, pady=(0, 10))
@@ -686,6 +719,9 @@ class CykloFakturyApp(ctk.CTk):
 
     def open_history(self):
         HistoryWindow(self, self.registry, self.load_copy)
+
+    def open_about(self):
+        AboutWindow(self)
 
     def load_copy(self, invoice):
         if not self.confirm_unsaved():

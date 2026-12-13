@@ -18,6 +18,13 @@ Offline desktopová aplikace v Pythonu pro vystavování faktur v cykloservisu.
 
 Python 3.12+, CustomTkinter, ReportLab, qrcode, Pillow, PyInstaller a pytest.
 
+## Verze aplikace
+
+Verze aplikace je definována v `app/version.py` ve formátu MAJOR.MINOR.PATCH podle
+Semantic Versioning. Aktuální verzi a vydavatele zobrazuje tlačítko „O aplikaci“.
+Při vydání opravy zvyšujte PATCH, při zpětně kompatibilní funkci MINOR a při
+nekompatibilní změně MAJOR.
+
 ## Instalace a spuštění ze zdrojového kódu
 
 ```bat
