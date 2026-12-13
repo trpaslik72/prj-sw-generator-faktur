@@ -247,6 +247,7 @@ class HistoryWindow(ctk.CTkToplevel):
         horizontal_scroll.grid(row=1, column=0, sticky="ew")
         self.rows: list[dict] = []
         ctk.CTkButton(self, text="Otevřít PDF", command=self.open_pdf).pack(side="left", padx=10, pady=10)
+        ctk.CTkButton(self, text="Otevřít umístění PDF", command=self.open_pdf_location).pack(side="left", padx=(0, 10), pady=10)
         ctk.CTkButton(self, text="Otevřít JSON pro čtení", command=self.open_json).pack(side="left", pady=10)
         ctk.CTkButton(self, text="Upravit fakturu", command=self.edit_invoice).pack(side="left", padx=10, pady=10)
         ctk.CTkButton(self, text="Vytvořit kopii", command=self.copy_invoice).pack(side="right", padx=10, pady=10)
@@ -288,6 +289,19 @@ class HistoryWindow(ctk.CTkToplevel):
             messagebox.showwarning("Nenalezeno", "Soubor PDF neexistuje.")
             return
         os.startfile(str(path))
+
+    def open_pdf_location(self):
+        row = self.selected_row()
+        if not row:
+            return
+        pdf_path = row.get("pdf_path")
+        if not pdf_path or not Path(pdf_path).is_file():
+            messagebox.showwarning("Nenalezeno", "Soubor PDF neexistuje.", parent=self)
+            return
+        try:
+            subprocess.Popen(["explorer.exe", "/select,", str(Path(pdf_path).resolve())])
+        except OSError as exc:
+            messagebox.showerror("Umístění nelze otevřít", str(exc), parent=self)
 
     def open_json(self):
         row = self.selected_row()

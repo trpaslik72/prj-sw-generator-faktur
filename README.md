@@ -12,6 +12,7 @@ Offline desktopová aplikace v Pythonu pro vystavování faktur v cykloservisu.
 - Prohlížení vystavených faktur bez možnosti nechtěné úpravy
 - Tmavý vzhled aplikace inspirovaný VS Code (PDF zůstává světlé)
 - Historie faktur s výběrem řádku myší nebo klávesnicí
+- Otevření umístění vybraného PDF v Průzkumníku pro snadné přiložení k e-mailu
 - Volba složek pro rozpracované a vystavené faktury v nastavení
 
 ## Technologie
