@@ -1,0 +1,61 @@
+{
+    "format_version": "1.0",
+    "uuid": "1ae786d7-1283-4d84-974d-cf1c50cfe5f3",
+    "number": "2026-0006",
+    "status": "Rozpracovaná",
+    "issue_date": "2026-12-13",
+    "service_date": null,
+    "due_date": "2026-12-27",
+    "payment_method": "Bankovní převod",
+    "variable_symbol": "20260006",
+    "note": "",
+    "supplier": {
+        "name": "Cyklovok Vojtěch Krejsa",
+        "street": "Dlouhá 298",
+        "postal_code": "33012",
+        "city": "Horní Bříza",
+        "ico": "17895171",
+        "dic": "",
+        "phone": "+420721327563",
+        "email": "krejsa.voj@gmail.com",
+        "bank_account": "0000-1946757113",
+        "bank_code": "0800",
+        "iban": "",
+        "vat_payer": false,
+        "logo_path": "C:\\Users\\vojtech.krejsa\\AppData\\Roaming\\CykloFaktury\\logos\\logo.png"
+    },
+    "customer": {
+        "name": "Franta Štastný",
+        "street": "Borová 622",
+        "postal_code": "33012",
+        "city": "Horní Bříza",
+        "ico": "",
+        "dic": ""
+    },
+    "items": [
+        {
+            "name": "Horské kolo Accent POINT 29, velikost M, barva BLACK",
+            "quantity": "1",
+            "unit": "ks",
+            "unit_price": "19990",
+            "vat_rate": "21"
+        },
+        {
+            "name": "Příslušenství",
+            "quantity": "1",
+            "unit": "ks",
+            "unit_price": "899",
+            "vat_rate": "21"
+        }
+    ],
+    "vat_rates": [
+        "21",
+        "12"
+    ],
+    "totals": {
+        "net_total": "20889.00",
+        "vat_total": "0",
+        "gross_total": "20889.00",
+        "vat_recap": {}
+    }
+}
