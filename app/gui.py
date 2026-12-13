@@ -18,6 +18,7 @@ from app.config import ConfigManager
 from app.formatting import decimal_from_text, format_money
 from app.invoice_numbering import IssuedInvoiceRegistry, next_invoice_number
 from app.invoice_storage import load_invoice, save_invoice
+from app.issued_invoice_update import regenerate_issued_invoice
 from app.models import Customer, Invoice, InvoiceItem, Supplier
 from app.pdf_generator import generate_pdf
 from app.validation import validate_invoice
@@ -182,7 +183,7 @@ class SettingsWindow(ctk.CTkToplevel):
 
 
 class HistoryWindow(ctk.CTkToplevel):
-    def __init__(self, master, registry: IssuedInvoiceRegistry, on_copy):
+    def __init__(self, master, registry: IssuedInvoiceRegistry, on_copy, on_edit):
         super().__init__(master)
         self.title("Vystavené faktury")
         self.geometry("900x500")
@@ -196,6 +197,7 @@ class HistoryWindow(ctk.CTkToplevel):
         self.registry = registry
         self.config_manager = master.config_manager
         self.on_copy = on_copy
+        self.on_edit = on_edit
         search = ctk.CTkFrame(self)
         search.pack(fill="x", padx=10, pady=10)
         self.search_entry = ctk.CTkEntry(search)
@@ -246,6 +248,7 @@ class HistoryWindow(ctk.CTkToplevel):
         self.rows: list[dict] = []
         ctk.CTkButton(self, text="Otevřít PDF", command=self.open_pdf).pack(side="left", padx=10, pady=10)
         ctk.CTkButton(self, text="Otevřít JSON pro čtení", command=self.open_json).pack(side="left", pady=10)
+        ctk.CTkButton(self, text="Upravit fakturu", command=self.edit_invoice).pack(side="left", padx=10, pady=10)
         ctk.CTkButton(self, text="Vytvořit kopii", command=self.copy_invoice).pack(side="right", padx=10, pady=10)
         self.refresh()
 
@@ -299,6 +302,24 @@ class HistoryWindow(ctk.CTkToplevel):
         except Exception as exc:
             messagebox.showerror("Chyba", f"JSON nelze otevřít: {exc}")
 
+    def edit_invoice(self):
+        row = self.selected_row()
+        if not row:
+            return
+        path = Path(row.get("json_path", ""))
+        if not path.is_file():
+            messagebox.showwarning("Nenalezeno", "Soubor JSON neexistuje.")
+            return
+        try:
+            invoice = load_invoice(path)
+            if invoice.status != "Vystavená":
+                messagebox.showwarning("Nelze upravit", "Vybraný doklad není vystavená faktura.")
+                return
+            if self.on_edit(invoice, row):
+                self.destroy()
+        except Exception as exc:
+            messagebox.showerror("Nelze otevřít fakturu k úpravě", str(exc))
+
     def copy_invoice(self):
         row = self.selected_row()
         if not row:
@@ -316,6 +337,51 @@ class HistoryWindow(ctk.CTkToplevel):
         invoice.due_date = date.today() + timedelta(days=int(self.config_manager.load().get("default_due_days", 14)))
         invoice.source_path = ""
         self.on_copy(invoice)
+
+
+class IssuedEditChoiceWindow(ctk.CTkToplevel):
+    def __init__(self, master, invoice_number: str):
+        super().__init__(master)
+        self.title("Přegenerovat fakturu")
+        self.geometry("500x235")
+        self.resizable(False, False)
+        self.transient(master)
+        self.result: str | None = None
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+
+        frame = ctk.CTkFrame(self)
+        frame.pack(fill="both", expand=True, padx=14, pady=14)
+        ctk.CTkLabel(
+            frame,
+            text=f"Jak chcete uložit změny faktury {invoice_number}?",
+            font=ctk.CTkFont(weight="bold"),
+        ).pack(anchor="w", padx=10, pady=(10, 4))
+        ctk.CTkLabel(
+            frame,
+            text="Přepsání nahradí původní PDF i JSON. Nové číslo ponechá původní fakturu v historii.",
+            wraplength=440,
+            justify="left",
+        ).pack(anchor="w", padx=10, pady=4)
+        buttons = ctk.CTkFrame(frame, fg_color="transparent")
+        buttons.pack(fill="x", side="bottom", padx=4, pady=10)
+        ctk.CTkButton(
+            buttons, text="Přepsat původní", command=lambda: self.choose("overwrite")
+        ).pack(side="left", padx=4)
+        ctk.CTkButton(
+            buttons, text="Nové číslo", command=lambda: self.choose("new")
+        ).pack(side="left", padx=4)
+        ctk.CTkButton(
+            buttons, text="Zrušit", fg_color="#3c3c3c", hover_color="#505050",
+            command=self.destroy,
+        ).pack(side="right", padx=4)
+        self.grab_set()
+        self.lift()
+        self.focus_force()
+        self.wait_window()
+
+    def choose(self, result: str):
+        self.result = result
+        self.destroy()
 
 
 class AboutWindow(ctk.CTkToplevel):
@@ -381,6 +447,7 @@ class CykloFakturyApp(ctk.CTk):
         self.invoice.number = next_invoice_number(date.today().year, self.registry)
         self.invoice.variable_symbol = self.invoice.number.replace("-", "").replace("/", "")
         self.dirty = False
+        self.editing_issued_entry: dict | None = None
         self.build_ui()
         self.protocol("WM_DELETE_WINDOW", self.close_app)
         self.bind("<Control-n>", lambda _: self.new_invoice())
@@ -402,11 +469,24 @@ class CykloFakturyApp(ctk.CTk):
                 else {"fg_color": "#3c3c3c", "hover_color": "#505050"}
             )
             width = 110 if text == "O aplikaci" else 140
-            button = ctk.CTkButton(top, text=text, command=command, width=width, **colors)
+            if text == "Vystavit fakturu":
+                self.issue_button = ctk.CTkButton(top, text=text, command=command, width=width, **colors)
+                button = self.issue_button
+            else:
+                button = ctk.CTkButton(top, text=text, command=command, width=width, **colors)
             button.pack(side="left", padx=3)
 
-        body = ctk.CTkScrollableFrame(self)
-        body.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        self.issued_edit_banner = ctk.CTkLabel(
+            self,
+            text="",
+            height=1,
+            text_color="#ffcc66",
+            anchor="w",
+        )
+        self.issued_edit_banner.pack(fill="x", padx=14)
+        self.body = ctk.CTkScrollableFrame(self)
+        self.body.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        body = self.body
 
         ctk.CTkLabel(body, text="Údaje faktury", font=ctk.CTkFont(weight="bold")).pack(anchor="w")
         invoice_frame = ctk.CTkFrame(body)
@@ -456,8 +536,23 @@ class CykloFakturyApp(ctk.CTk):
         return entry
 
     def refresh_all(self):
+        editing_issued = self.editing_issued_entry is not None
+        self.issue_button.configure(
+            text="Přegenerovat fakturu" if editing_issued else "Vystavit fakturu"
+        )
+        self.number_entry.configure(state="normal")
         self.number_entry.delete(0, "end")
         self.number_entry.insert(0, self.invoice.number)
+        if editing_issued:
+            self.number_entry.configure(state="disabled")
+            self.issued_edit_banner.configure(
+                height=28,
+                text=f"Upravujete vystavenou fakturu {self.invoice.number}. Změny potvrďte tlačítkem Přegenerovat fakturu."
+            )
+            self.issued_edit_banner.pack_configure(pady=(0, 6))
+        else:
+            self.issued_edit_banner.configure(height=1, text="")
+            self.issued_edit_banner.pack_configure(pady=0)
         self.issue_entry.delete(0, "end")
         self.issue_entry.insert(0, self.invoice.issue_date.strftime("%d.%m.%Y"))
         self.service_entry.delete(0, "end")
@@ -575,12 +670,15 @@ class CykloFakturyApp(ctk.CTk):
             "Faktura obsahuje neuložené změny.\nChcete ji před ukončením uložit?",
         )
         if result is True:
+            if self.editing_issued_entry is not None:
+                return self.regenerate_issued_invoice()
             return self.save_draft()
         return result is False
 
     def new_invoice(self):
         if not self.confirm_unsaved():
             return
+        self.editing_issued_entry = None
         due = int(self.config.get("default_due_days", 14))
         supplier = self.config_manager.supplier()
         self.invoice = Invoice.new_draft(supplier, due)
@@ -598,12 +696,15 @@ class CykloFakturyApp(ctk.CTk):
             return
         try:
             self.invoice = load_invoice(Path(path))
+            self.editing_issued_entry = None
             self.dirty = False
             self.refresh_all()
         except Exception as exc:
             messagebox.showerror("Nelze načíst fakturu", str(exc))
 
     def save_draft(self) -> bool:
+        if self.editing_issued_entry is not None:
+            return self.regenerate_issued_invoice()
         self.read_form()
         if self.invoice.status == "Vystavená":
             messagebox.showwarning("Neměnná faktura", "Vystavenou fakturu nelze upravovat.")
@@ -611,6 +712,12 @@ class CykloFakturyApp(ctk.CTk):
         return self.save_draft_as_path(self.invoice.source_path or "")
 
     def save_draft_as(self) -> bool:
+        if self.editing_issued_entry is not None:
+            messagebox.showwarning(
+                "Vystavená faktura",
+                "Upravenou vystavenou fakturu uložte tlačítkem Přegenerovat fakturu.",
+            )
+            return False
         self.read_form()
         return self.save_draft_as_path("")
 
@@ -637,6 +744,8 @@ class CykloFakturyApp(ctk.CTk):
             return False
 
     def issue_invoice(self):
+        if self.editing_issued_entry is not None:
+            return self.regenerate_issued_invoice()
         self.read_form()
         if self.invoice.status == "Vystavená":
             messagebox.showwarning("Neměnná faktura", "Faktura je již vystavená.")
@@ -691,6 +800,58 @@ class CykloFakturyApp(ctk.CTk):
             temp_json.unlink(missing_ok=True)
             temp_pdf.unlink(missing_ok=True)
             messagebox.showerror("Vystavení se nezdařilo", f"{exc}\nČíslo nebylo definitivně přiděleno.")
+            return False
+        return True
+
+    def regenerate_issued_invoice(self) -> bool:
+        registry_entry = self.editing_issued_entry
+        if registry_entry is None:
+            return False
+        self.read_form()
+        choice = IssuedEditChoiceWindow(self, self.invoice.number).result
+        if choice is None:
+            return False
+
+        new_number = None
+        if choice == "new":
+            new_number = next_invoice_number(self.invoice.issue_date.year, self.registry)
+            if not messagebox.askyesno(
+                "Vystavit pod novým číslem",
+                f"Upravená faktura bude vystavena jako {new_number}.\n"
+                f"Původní faktura {registry_entry['number']} zůstane beze změny v historii.\n\n"
+                "Pokračovat?",
+                parent=self,
+            ):
+                return False
+        pdf_path = (
+            self.issued_dir / f"{new_number}.pdf"
+            if new_number is not None
+            else Path(registry_entry["pdf_path"])
+        )
+        try:
+            updated = regenerate_issued_invoice(
+                self.invoice,
+                registry_entry,
+                self.registry,
+                self.asset_dir,
+                self.issued_dir,
+                new_number=new_number,
+            )
+        except Exception as exc:
+            messagebox.showerror("Přegenerování se nezdařilo", str(exc), parent=self)
+            return False
+
+        self.invoice = updated
+        self.editing_issued_entry = None
+        self.dirty = False
+        self.refresh_all()
+        if messagebox.askyesno(
+            "Faktura přegenerována",
+            f"Faktura {updated.number} byla uložena.\nChcete otevřít její PDF?",
+            parent=self,
+        ):
+            os.startfile(str(pdf_path))
+        return True
 
     def open_settings(self):
         SettingsWindow(self, self.config_manager, self.refresh_settings)
@@ -718,7 +879,7 @@ class CykloFakturyApp(ctk.CTk):
             self.mark_dirty()
 
     def open_history(self):
-        HistoryWindow(self, self.registry, self.load_copy)
+        HistoryWindow(self, self.registry, self.load_copy, self.load_issued_for_edit)
 
     def open_about(self):
         AboutWindow(self)
@@ -726,9 +887,30 @@ class CykloFakturyApp(ctk.CTk):
     def load_copy(self, invoice):
         if not self.confirm_unsaved():
             return
+        self.editing_issued_entry = None
         self.invoice = invoice
         self.dirty = True
         self.refresh_all()
+
+    def load_issued_for_edit(self, invoice: Invoice, registry_entry: dict) -> bool:
+        if not self.confirm_unsaved():
+            return False
+        if invoice.status != "Vystavená":
+            messagebox.showwarning("Nelze upravit", "Vybraný doklad není vystavená faktura.")
+            return False
+        if invoice.uuid != registry_entry.get("uuid") or invoice.number != registry_entry.get("number"):
+            messagebox.showerror(
+                "Nesouhlasí záznam",
+                "Faktura neodpovídá záznamu v registru. Nelze ji bezpečně upravit.",
+            )
+            return False
+        self.invoice = invoice
+        self.editing_issued_entry = dict(registry_entry)
+        self.dirty = False
+        self.refresh_all()
+        self.lift()
+        self.focus_force()
+        return True
 
     def close_app(self):
         if self.confirm_unsaved():

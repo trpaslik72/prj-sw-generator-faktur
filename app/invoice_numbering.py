@@ -42,6 +42,21 @@ class IssuedInvoiceRegistry:
         })
         self.save(rows)
 
+    def update(self, invoice_uuid: str, number: str, issue_date: date,
+               json_path: Path, pdf_path: Path) -> None:
+        rows = self.load()
+        for row in rows:
+            if row.get("uuid") == invoice_uuid:
+                row.update({
+                    "number": number,
+                    "issue_date": issue_date.isoformat(),
+                    "json_path": str(json_path),
+                    "pdf_path": str(pdf_path),
+                })
+                self.save(rows)
+                return
+        raise ValueError(f"V registru nebyla nalezena faktura UUID {invoice_uuid}.")
+
 
 def next_invoice_number(year: int, registry: IssuedInvoiceRegistry) -> str:
     highest = 0
