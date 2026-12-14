@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from copy import deepcopy
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -362,10 +363,10 @@ class IssuedEditChoiceWindow(ctk.CTkToplevel):
     def __init__(self, master, invoice_number: str):
         super().__init__(master)
         self.title("Přegenerovat fakturu")
-        self.geometry("500x235")
+        self.geometry("560x300")
         self.resizable(False, False)
         self.transient(master)
-        self.result: str | None = None
+        self.result: tuple[str, bool] | None = None
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
         frame = ctk.CTkFrame(self)
@@ -378,9 +379,19 @@ class IssuedEditChoiceWindow(ctk.CTkToplevel):
         ctk.CTkLabel(
             frame,
             text="Přepsání nahradí původní PDF i JSON. Nové číslo ponechá původní fakturu v historii.",
-            wraplength=440,
+            wraplength=500,
             justify="left",
         ).pack(anchor="w", padx=10, pady=4)
+        self.update_supplier = ctk.CTkCheckBox(
+            frame, text="Převzít aktuální údaje dodavatele z nastavení",
+        )
+        self.update_supplier.pack(anchor="w", padx=10, pady=(10, 0))
+        ctk.CTkLabel(
+            frame,
+            text="Nahradí všechny údaje dodavatele včetně účtu, loga a plátcovství DPH.",
+            wraplength=500,
+            justify="left",
+        ).pack(anchor="w", padx=10, pady=(2, 0))
         buttons = ctk.CTkFrame(frame, fg_color="transparent")
         buttons.pack(fill="x", side="bottom", padx=4, pady=10)
         ctk.CTkButton(
@@ -399,7 +410,7 @@ class IssuedEditChoiceWindow(ctk.CTkToplevel):
         self.wait_window()
 
     def choose(self, result: str):
-        self.result = result
+        self.result = (result, bool(self.update_supplier.get()))
         self.destroy()
 
 
@@ -832,9 +843,10 @@ class CykloFakturyApp(ctk.CTk):
         if registry_entry is None:
             return False
         self.read_form()
-        choice = IssuedEditChoiceWindow(self, self.invoice.number).result
-        if choice is None:
+        result = IssuedEditChoiceWindow(self, self.invoice.number).result
+        if result is None:
             return False
+        choice, update_supplier = result
 
         new_number = None
         if choice == "new":
@@ -853,8 +865,12 @@ class CykloFakturyApp(ctk.CTk):
             else Path(registry_entry["pdf_path"])
         )
         try:
+            invoice = self.invoice
+            if update_supplier:
+                invoice = deepcopy(self.invoice)
+                invoice.supplier = self.config_manager.supplier()
             updated = regenerate_issued_invoice(
-                self.invoice,
+                invoice,
                 registry_entry,
                 self.registry,
                 self.asset_dir,
